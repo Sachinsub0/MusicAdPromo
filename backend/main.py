@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from shared.audio import load_audio,propose_hooks,clip_audio,wav_bytes
 from shared.alignment_v7 import align_clip,validate_words
 
-app=FastAPI(title='MusicAdPromo v7 API')
+app=FastAPI(title='MusicAdPromo v8 API')
 MAX_BYTES=200*1024*1024
 
 async def receive(audio):
@@ -24,7 +24,7 @@ async def receive(audio):
     except Exception as e:raise HTTPException(422,f'Unable to decode audio: {e}')
 
 @app.get('/health')
-def health():return {'status':'ok','version':'7-starter'}
+def health():return {'status':'ok','version':'8-creative'}
 
 @app.post('/v7/hooks')
 async def hooks(audio:UploadFile=File(...),duration:int=Form(15)):
@@ -80,4 +80,4 @@ async def render(audio:UploadFile=File(...),start:float=Form(...),duration:int=F
         data=render_mp4(segment,sr,template,words)
     except ValueError as exc:raise HTTPException(422,str(exc))
     except Exception as exc:raise HTTPException(500,f'Video rendering failed: {exc}')
-    return Response(content=data,media_type='video/mp4',headers={'Content-Disposition':'attachment; filename="musicadpromo-v7.mp4"'})
+    return Response(content=data,media_type='video/mp4',headers={'Content-Disposition':'attachment; filename="musicadpromo-v8.mp4"'})

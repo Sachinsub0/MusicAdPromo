@@ -5,8 +5,8 @@ import pandas as pd
 sys.path.insert(0,os.path.dirname(os.path.dirname(__file__)))
 from shared.alignment_v7 import approximate_alignment, preserve_alignment_on_edit
 
-st.set_page_config(page_title='MusicAdPromo v7',page_icon='🎵',layout='wide')
-st.title('🎵 MusicAdPromo v7')
+st.set_page_config(page_title='MusicAdPromo v8',page_icon='🎵',layout='wide')
+st.title('🎵 MusicAdPromo v8')
 st.caption('Choose the hook. Correct the lyrics. Create your promo.')
 # Anonymous session-based product analytics. No audio, lyrics, or filenames are sent.
 # Configure POSTHOG_API_KEY and POSTHOG_HOST in Streamlit Secrets.
@@ -30,7 +30,7 @@ def track(event, **properties):
         get_posthog(_ph_key, _ph_host).capture(
             event=event,
             distinct_id=st.session_state.analytics_session_id,
-            properties={'app_version': 'v7', **properties},
+            properties={'app_version': 'v8', **properties},
         )
     except Exception:
         # Analytics outages must never interrupt music/video processing.
@@ -150,8 +150,30 @@ if hooks:
             except Exception as e:st.error(f'Invalid timings: {e}')
     st.divider()
     st.subheader('Create your lyric promo')
-    template_names={'neon_racecars':'Neon Racecars','skyline':'Skyline','nightclub':'Nightclub','sunset_coast':'Sunset Coast'}
-    template=st.selectbox('Cinematic template',list(template_names),format_func=lambda x:template_names[x])
+    from shared.templates import CATALOG, TEMPLATES
+    from pathlib import Path
+    try:
+        response=requests.get(BASE+'/v7/templates',timeout=15)
+        response.raise_for_status()
+        supported=response.json()['templates']
+    except Exception as exc:
+        st.error(f'Cannot verify backend templates: {exc}')
+        st.stop()
+    category=st.radio('Style category',['All','Energy','Emotional','Nature','Dreamy','Experimental'],horizontal=True)
+    available=[k for k,v in CATALOG.items() if k in supported and (category=='All' or v['category']==category)]
+    if not available:
+        st.warning('No supported templates in this category. Deploy the V8 backend.')
+        st.stop()
+    if len(supported)<20: st.warning('Backend has fewer than 20 templates. Deploy V8 to unlock all styles.')
+    if st.session_state.get('chosen_template') not in available: st.session_state.chosen_template=available[0]
+    cols=st.columns(4)
+    for i,k in enumerate(available):
+        with cols[i%4]:
+            st.image(str(Path(__file__).parent.parent/'assets'/'thumbnails'/f'{k}.jpg'),use_column_width=True)
+            if st.button(TEMPLATES[k],key=f'template_{k}'):
+                st.session_state.chosen_template=k
+    template=st.session_state.chosen_template
+    st.info('Selected: '+TEMPLATES[template])
     if st.button('Generate MP4 video',type='primary'):
         track('video_generation_started', template=template, duration_seconds=duration)
         words=[]
@@ -168,6 +190,6 @@ if hooks:
                 track('video_generated', template=template, duration_seconds=duration)
     if st.session_state.get('rendered_mp4') and st.session_state.get('rendered_key')==(name,len(raw),duration,start,template):
         st.video(st.session_state.rendered_mp4)
-        st.download_button('Download MP4',data=st.session_state.rendered_mp4,file_name='MusicAdPromo-v7.mp4',mime='video/mp4',on_click=lambda: track('download_clicked',template=template))
+        st.download_button('Download MP4',data=st.session_state.rendered_mp4,file_name='MusicAdPromo-v8.mp4',mime='video/mp4',on_click=lambda: track('download_clicked',template=template))
 else:st.caption('Click Find five recommended sections to begin.')
 

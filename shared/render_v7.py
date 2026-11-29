@@ -4,12 +4,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from shared.audio import wav_bytes
 
-TEMPLATES = {
-    'neon_racecars': 'Neon Racecars',
-    'skyline': 'Skyline',
-    'nightclub': 'Nightclub',
-    'sunset_coast': 'Sunset Coast',
-}
+from shared.templates import TEMPLATES, CATALOG
+from shared.effects_v8 import paint
 W,H,FPS=540,960,12
 FONT='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 
@@ -17,17 +13,13 @@ def _font(size):
     try:return ImageFont.truetype(FONT,size)
     except OSError:return ImageFont.load_default()
 
-def _background(template,t):
-    palette={
-        'neon_racecars':((9,10,33),(69,13,71)),
-        'skyline':((5,23,58),(22,80,116)),
-        'nightclub':((25,5,51),(80,11,84)),
-        'sunset_coast':((246,108,87),(59,33,100)),
-    }
-    top,bottom=palette[template]
+def _background(template,t,energy=0):
+    top,bottom=CATALOG[template]['top'],CATALOG[template]['bottom']
     arr=np.zeros((H,W,3),dtype=np.uint8)
     for i in range(3):arr[:,:,i]=np.linspace(top[i],bottom[i],H,dtype=np.uint8)[:,None]
     im=Image.fromarray(arr,'RGB');d=ImageDraw.Draw(im,'RGBA')
+    if template not in ('neon_racecars','skyline','nightclub','sunset_coast'):
+        return paint(im,template,t,energy)
     if template=='sunset_coast':
         cy=420+int(8*math.sin(t*.4));d.ellipse((155,cy-100,385,cy+130),fill=(255,208,118,225))
         d.polygon([(0,600),(W,600),(W,H),(0,H)],fill=(25,56,106,210))
@@ -84,7 +76,8 @@ def _wrap(draw,text,font,max_width):
     if current:lines.append(current)
     return lines[-5:]
 
-def _lyrics_frame(im,words,t):
+def _lyrics_frame(im,words,t,template="skyline"):
+    accent=(*CATALOG[template]["highlight"],255)
     if not words:return
     d=ImageDraw.Draw(im,'RGBA')
     nearest=next((i for i,w in enumerate(words) if float(w['start'])<=t<float(w['end'])),None)
@@ -124,9 +117,9 @@ def _lyrics_frame(im,words,t):
                 w=words[idx]
                 span=max(0.001,float(w['end'])-float(w['start']))
                 progress=max(0.0,min(1.0,(t-float(w['start']))/span))
-                d.rounded_rectangle((x-5,y-2,x+tw+5,y+line_height-3),radius=5,outline=(255,105,65,255),width=2)
-                d.rounded_rectangle((x,y+line_height-7,x+max(2,int(tw*progress)),y+line_height-3),radius=2,fill=(255,122,68,255))
-                color=(255,111,72,255)
+                d.rounded_rectangle((x-5,y-2,x+tw+5,y+line_height-3),radius=5,outline=accent,width=2)
+                d.rounded_rectangle((x,y+line_height-7,x+max(2,int(tw*progress)),y+line_height-3),radius=2,fill=accent)
+                color=accent
             else:color=(238,236,242,255)
             d.text((x,y),token,font=font,fill=color,stroke_width=1,stroke_fill=(8,6,18,230))
             x+=d.textbbox((0,0),token+' ',font=font)[2]
@@ -142,7 +135,10 @@ def render_mp4(y,sr,template,words=None):
         proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stderr=subprocess.PIPE)
         try:
             for i in range(math.ceil(len(y)/sr*FPS)):
-                t=i/FPS;im=_background(template,t);_lyrics_frame(im,words or [],t)
+                t=i/FPS
+                chunk=y[int(t*sr):int((t+1/FPS)*sr)]
+                energy=min(1.,float(np.sqrt(np.mean(chunk**2)))*4) if len(chunk) else 0.
+                im=_background(template,t,energy);_lyrics_frame(im,words or [],t,template)
                 proc.stdin.write(im.tobytes())
             proc.stdin.close();error=proc.stderr.read().decode(errors='replace');rc=proc.wait()
             if rc:raise RuntimeError('FFmpeg rendering failed: '+error[-1200:])
