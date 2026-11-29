@@ -22,7 +22,7 @@ def align_clip(wav_path, lyrics, language=None):
         from faster_whisper import WhisperModel
     except ImportError as exc:
         raise RuntimeError('Install optional faster-whisper dependency for automatic alignment') from exc
-    model=WhisperModel('small',device='cpu',compute_type='int8')
+    model=WhisperModel('large-v3-turbo',device='cpu',compute_type='int8')
     segments, info=model.transcribe(wav_path,language=language or None,word_timestamps=True,vad_filter=False)
     words=[]
     for segment in segments:
