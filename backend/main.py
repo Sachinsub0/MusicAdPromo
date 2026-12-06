@@ -84,3 +84,20 @@ async def render(audio:UploadFile=File(...),start:float=Form(...),duration:int=F
     except ValueError as exc:raise HTTPException(422,str(exc))
     except Exception as exc:raise HTTPException(500,f'Video rendering failed: {exc}')
     return Response(content=data,media_type='video/mp4',headers={'Content-Disposition':'attachment; filename="musicadpromo-v8.mp4"'})
+
+@app.post('/v9/edit-lyrics')
+def edit_lyrics(payload: dict):
+    from shared.alignment_v7 import preserve_alignment_on_edit
+    try:
+        old_words = payload.get('old_words', payload.get('words', payload.get('original_words')))
+        edited_lyrics = payload.get('edited_lyrics', payload.get('lyrics', payload.get('editedLyrics')))
+        duration = float(payload['duration'])
+        if not isinstance(old_words, list) or not isinstance(edited_lyrics, str):
+            raise ValueError('Expected old_words (or words), edited_lyrics (or lyrics), and duration')
+        if not 10 <= duration <= 25:
+            raise ValueError('Duration must be 10–25 seconds')
+        words = preserve_alignment_on_edit(old_words, edited_lyrics, duration)
+        words = validate_words(words, duration)
+        return {'words': words, 'lyrics': edited_lyrics, 'duration': duration}
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(422, f'Invalid edited lyrics: {exc}')
