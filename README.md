@@ -1,4 +1,4 @@
-# MusicAdPromo v7 — integration starter
+# MusicAdPromo v8 — integration starter (adding website)
 
 This is a **working standalone prototype of the new selection and alignment workflow**, not a modification of the original project. The latest four-template source ZIP was unavailable. It does **not** render MP4s or preserve the original scene renderer by itself.
 
