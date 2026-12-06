@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from shared.audio import load_audio,propose_hooks,clip_audio,wav_bytes
 from shared.alignment_v7 import align_clip,validate_words
 
-app=FastAPI(title='MusicAdPromo v8 API')
+app=FastAPI(title='MusicAdPromo v9 API')
 MAX_BYTES=200*1024*1024
 
 async def receive(audio):
@@ -24,7 +24,7 @@ async def receive(audio):
     except Exception as e:raise HTTPException(422,f'Unable to decode audio: {e}')
 
 @app.get('/health')
-def health():return {'status':'ok','version':'8-creative'}
+def health():return {'status':'ok','version':'9-platform'}
 
 @app.post('/v7/hooks')
 async def hooks(audio:UploadFile=File(...),duration:int=Form(15)):
@@ -80,4 +80,23 @@ async def render(audio:UploadFile=File(...),start:float=Form(...),duration:int=F
         data=render_mp4(segment,sr,template,words)
     except ValueError as exc:raise HTTPException(422,str(exc))
     except Exception as exc:raise HTTPException(500,f'Video rendering failed: {exc}')
-    return Response(content=data,media_type='video/mp4',headers={'Content-Disposition':'attachment; filename="musicadpromo-v8.mp4"'})
+    return Response(content=data,media_type='video/mp4',headers={'Content-Disposition':'attachment; filename="musicadpromo-v9.mp4"'})
+
+# V9 browser frontend: direct uploads avoid frontend hosting body limits.
+from fastapi.middleware.cors import CORSMiddleware
+from shared.alignment_v7 import preserve_alignment_on_edit
+app.add_middleware(CORSMiddleware, allow_origins=[s.strip() for s in os.getenv('FRONTEND_ORIGINS','http://localhost:3000').split(',') if s.strip()], allow_methods=['GET','POST'], allow_headers=['Content-Type'])
+
+class EditLyricsPayload(BaseModel):
+    duration: float
+    words: list[dict]
+    lyrics: str
+
+@app.post('/v9/edit-lyrics')
+def edit_lyrics(payload: EditLyricsPayload):
+    if not 10 <= payload.duration <= 25:
+        raise HTTPException(422,'Duration must be 10–25 seconds')
+    try:
+        return {'words':preserve_alignment_on_edit(payload.words,payload.lyrics,payload.duration)}
+    except (ValueError,TypeError,KeyError) as exc:
+        raise HTTPException(422,str(exc))
