@@ -1,5 +1,5 @@
+import logging
 import os,sys,io,json,requests,streamlit as st
-import uuid
 from posthog import Posthog
 import pandas as pd
 sys.path.insert(0,os.path.dirname(os.path.dirname(__file__)))
@@ -8,37 +8,39 @@ from shared.alignment_v7 import approximate_alignment, preserve_alignment_on_edi
 st.set_page_config(page_title='MusicAdPromo v8',page_icon='🎵',layout='wide')
 st.title('🎵 MusicAdPromo v8')
 st.caption('Choose the hook. Correct the lyrics. Create your promo.')
-# Anonymous session-based product analytics. No audio, lyrics, or filenames are sent.
-# Configure POSTHOG_API_KEY and POSTHOG_HOST in Streamlit Secrets.
+# Anonymous product analytics. No audio, lyrics, filenames, or user identity is sent.
 @st.cache_resource
-def get_posthog(api_key, host):
-    return Posthog(project_api_key=api_key, host=host, sync_mode=True)
+def get_posthog(project_token, host):
+    return Posthog(project_api_key=project_token, host=host)
 
 try:
-    _ph_key = st.secrets.get('POSTHOG_API_KEY', 'phc_uLcnZH4jSU7EanJYk5qw2nmPc8vMuKdYccNrKuEZJVtZ')
-    _ph_host = st.secrets.get('POSTHOG_HOST', 'https://us.i.posthog.com')
+    _ph_key = st.secrets.get('POSTHOG_PROJECT_TOKEN', os.getenv('POSTHOG_PROJECT_TOKEN', '')).strip()
+    _ph_host = st.secrets.get('POSTHOG_HOST', os.getenv('POSTHOG_HOST', '')).strip()
 except (FileNotFoundError, st.errors.StreamlitSecretNotFoundError):
-    _ph_key, _ph_host = 'phc_uLcnZH4jSU7EanJYk5qw2nmPc8vMuKdYccNrKuEZJVtZ', 'https://us.i.posthog.com'
+    _ph_key = os.getenv('POSTHOG_PROJECT_TOKEN', '').strip()
+    _ph_host = os.getenv('POSTHOG_HOST', '').strip()
 
-if 'analytics_session_id' not in st.session_state:
-    st.session_state.analytics_session_id = str(uuid.uuid4())
+if os.getenv('APP_ENV', 'development').lower() != 'production':
+    for variable, value in (
+        ('POSTHOG_PROJECT_TOKEN', _ph_key),
+        ('POSTHOG_HOST', _ph_host),
+    ):
+        if not value:
+            logging.getLogger(__name__).warning(
+                f'{variable} variable required by PostHog is missing or un-configured, '
+                f'this causes events to be silently missed. This error stops appearing once {variable} is configured'
+            )
 
 def track(event, **properties):
-    if not _ph_key:
+    if not _ph_key or not _ph_host:
         return
     try:
         get_posthog(_ph_key, _ph_host).capture(
             event=event,
-            distinct_id=st.session_state.analytics_session_id,
             properties={'app_version': 'v8', **properties},
         )
     except Exception:
-        # Analytics outages must never interrupt music/video processing.
         pass
-
-if not st.session_state.get('analytics_visit_tracked'):
-    track('app_visited')
-    st.session_state.analytics_visit_tracked = True
 
 BASE=os.environ.get('BACKEND_URL','http://127.0.0.1:8000').rstrip('/')
 audio=st.file_uploader('Upload your song (up to 200 MB)',type=['mp3','wav','m4a'])
@@ -95,6 +97,7 @@ if hooks:
     else:start=float(hooks['hooks'][options.index(choice)]['start'])
     st.info(f'Selected: {start:.1f}s–{start+duration:.1f}s')
     if st.button('Preview selected audio'):
+        track('audio_preview_requested', duration_seconds=duration)
         r=send('/v7/preview',{'start':start,'duration':duration})
         if r is not None:st.audio(r.content,format='audio/wav')
     st.subheader('Transcribed lyrics — editable')
@@ -144,9 +147,10 @@ if hooks:
         if st.button('Validate and export timing JSON'):
             try:
                 rows=edited.to_dict('records')
+                track('timing_validation_requested', word_count=len(rows))
                 response=requests.post(BASE+'/v7/validate-timings',json={'duration':duration,'words':rows},timeout=30)
                 response.raise_for_status()
-                st.download_button('Download corrected timings',data=response.text,file_name='lyric_timings.json',mime='application/json')
+                st.download_button('Download corrected timings',data=response.text,file_name='lyric_timings.json',mime='application/json',on_click=lambda: track('timing_download_clicked', word_count=len(rows)))
             except Exception as e:st.error(f'Invalid timings: {e}')
     st.divider()
     st.subheader('Create your lyric promo')
@@ -172,6 +176,7 @@ if hooks:
             st.image(str(Path(__file__).parent.parent/'assets'/'thumbnails'/f'{k}.jpg'),use_column_width=True)
             if st.button(TEMPLATES[k],key=f'template_{k}'):
                 st.session_state.chosen_template=k
+                track('template_selected', template=k)
     template=st.session_state.chosen_template
     st.info('Selected: '+TEMPLATES[template])
     if st.button('Generate MP4 video',type='primary'):
