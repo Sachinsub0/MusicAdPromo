@@ -6,7 +6,7 @@ from shared.audio import wav_bytes
 
 from shared.templates import TEMPLATES, CATALOG
 from shared.effects_v8 import paint
-W,H,FPS=540,960,30
+W,H,FPS=1080,1920,30
 FONT='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 
 def _font(size):
@@ -86,25 +86,25 @@ def _lyrics_frame(im,words,t,template="skyline"):
     # Keep a coherent phrase on screen, with the sung word outlined in orange.
     lo=max(0,(nearest//4)*4);hi=min(len(words),lo+4)
     visible=words[lo:hi]
-    font=_font(43)
+    font=_font(86)
     lines=[];line=[];width=0
     for idx,w in enumerate(visible,lo):
         token=str(w['word']).strip()
         token_width=d.textbbox((0,0),token+' ',font=font)[2]
-        if line and width+token_width>W-45:
+        if line and width+token_width>W-90:
             lines.append(line);line=[];width=0
         line.append((idx,token));width+=token_width
     if line:lines.append(line)
     if len(lines)>5:
-        font=_font(36)
+        font=_font(72)
         lines=[];line=[];width=0
         for idx,w in enumerate(visible,lo):
             token=str(w['word']).strip();tw=d.textbbox((0,0),token+' ',font=font)[2]
-            if line and width+tw>W-45:lines.append(line);line=[];width=0
+            if line and width+tw>W-90:lines.append(line);line=[];width=0
             line.append((idx,token));width+=tw
         if line:lines.append(line)
     line_height=int(font.size*1.08) if hasattr(font,'size') else 46
-    y=int(H*.76-len(lines)*line_height/2)
+    y=int(H*.65-len(lines)*line_height/2)
     for line in lines:
         full=' '.join(token for _,token in line)
         line_width=d.textbbox((0,0),full,font=font)[2]
@@ -120,21 +120,23 @@ def _lyrics_frame(im,words,t,template="skyline"):
                 progress=max(0.0,min(1.0,(t-float(w['start']))/span))
                 color=accent
             else:color=(238,236,242,255)
-            d.text((x,y),token,font=font,fill=color,stroke_width=1,stroke_fill=(8,6,18,230))
+            d.text((x,y),token,font=font,fill=color,stroke_width=2,stroke_fill=(8,6,18,230))
             x+=d.textbbox((0,0),token+' ',font=font)[2]
         y+=line_height
 
-def render_mp4(y,sr,template,words=None):
+def render_mp4(y,sr,template,words=None,clip_id=0):
     if template not in TEMPLATES:raise ValueError('Unknown template')
     if not 10<=len(y)/sr<=25.1:raise ValueError('Clip duration must be 10–25 seconds')
     with tempfile.TemporaryDirectory() as tmp:
         wav=os.path.join(tmp,'clip.wav');out=os.path.join(tmp,'promo.mp4')
         with open(wav,'wb') as f:f.write(wav_bytes(y,sr))
-        cmd=['ffmpeg','-hide_banner','-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s',f'{W}x{H}','-r',str(FPS),'-i','pipe:0','-i',wav,'-c:v','libx264','-vf','scale=1080:1920:flags=lanczos','-preset','fast','-crf','18','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-shortest','-movflags','+faststart',out]
-        asset=os.path.join(os.getenv('CINEMATIC_ASSET_DIR','assets/cinematic'),template+'.mp4')
+        cmd=['ffmpeg','-hide_banner','-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s',f'{W}x{H}','-r',str(FPS),'-i','pipe:0','-i',wav,'-c:v','libx264','-threads','2','-preset','fast','-crf','18','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-shortest','-movflags','+faststart',out]
+        from shared.pixabay import download
+        asset=os.path.join(tmp,'background.mp4')
+        download(template,clip_id,asset)
         bg=None
         if os.path.isfile(asset):
-            bg=subprocess.Popen(['ffmpeg','-v','error','-stream_loop','-1','-i',asset,'-an','-vf',f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS}','-f','rawvideo','-pix_fmt','rgb24','pipe:1'],stdout=subprocess.PIPE)
+            bg=subprocess.Popen(['ffmpeg','-v','error','-threads','2','-filter_threads','1','-i',asset,'-an','-vf',f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS}','-f','rawvideo','-pix_fmt','rgb24','pipe:1'],stdout=subprocess.PIPE)
         proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stderr=subprocess.PIPE)
         try:
             for i in range(math.ceil(len(y)/sr*FPS)):
@@ -146,7 +148,7 @@ def render_mp4(y,sr,template,words=None):
                     if len(frame)!=W*H*3: raise RuntimeError('Cinematic asset decoding failed')
                     im=Image.frombytes('RGB',(W,H),frame)
                 else:
-                    im=_background(template,t,energy)
+                    raise RuntimeError('Cinematic footage unavailable')
                 _lyrics_frame(im,words or [],t,template)
                 proc.stdin.write(im.tobytes())
             proc.stdin.close();error=proc.stderr.read().decode(errors='replace');rc=proc.wait()
