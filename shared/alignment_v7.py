@@ -1,4 +1,5 @@
 import re
+import os
 from difflib import SequenceMatcher
 
 def validate_words(words, duration):
@@ -18,6 +19,14 @@ def approximate_alignment(lyrics,duration):
 
 def align_clip(wav_path, lyrics, language=None):
     """Whisper word timestamps with corrected-text fallback; no false accuracy guarantees."""
+    if os.getenv('PRECISION_ALIGNMENT','0') == '1':
+        from shared.precision import precision_align
+        try:
+            return precision_align(wav_path, lyrics, language)
+        except Exception as exc:
+            raise RuntimeError(f'Precision alignment failed: {exc}') from exc
+    if lyrics.strip():
+        raise RuntimeError('Enable PRECISION_ALIGNMENT=1 for forced alignment of supplied lyrics.')
     try:
         from faster_whisper import WhisperModel
     except ImportError as exc:

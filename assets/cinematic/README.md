@@ -1,0 +1,1 @@
+Place licensed, clean, lyric-free MP4 backgrounds here, named by the 20 IDs in shared/templates.py. The renderer loops and center-crops footage. Missing assets use existing procedural backgrounds. Do not use the supplied reference video directly because it contains baked-in lyrics.

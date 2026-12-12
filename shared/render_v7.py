@@ -6,7 +6,7 @@ from shared.audio import wav_bytes
 
 from shared.templates import TEMPLATES, CATALOG
 from shared.effects_v8 import paint
-W,H,FPS=540,960,12
+W,H,FPS=540,960,30
 FONT='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 
 def _font(size):
@@ -77,13 +77,14 @@ def _wrap(draw,text,font,max_width):
     return lines[-5:]
 
 def _lyrics_frame(im,words,t,template="skyline"):
-    accent=(*CATALOG[template]["highlight"],255)
+    accent=(239,65,214,255)
     if not words:return
     d=ImageDraw.Draw(im,'RGBA')
     nearest=next((i for i,w in enumerate(words) if float(w['start'])<=t<float(w['end'])),None)
+    active=nearest
     if nearest is None:nearest=min(range(len(words)),key=lambda i:abs(float(words[i]['start'])-t))
     # Keep a coherent phrase on screen, with the sung word outlined in orange.
-    lo=max(0,(nearest//11)*11);hi=min(len(words),lo+11)
+    lo=max(0,(nearest//4)*4);hi=min(len(words),lo+4)
     visible=words[lo:hi]
     font=_font(43)
     lines=[];line=[];width=0
@@ -103,7 +104,7 @@ def _lyrics_frame(im,words,t,template="skyline"):
             line.append((idx,token));width+=tw
         if line:lines.append(line)
     line_height=int(font.size*1.08) if hasattr(font,'size') else 46
-    y=int(H*.37-len(lines)*line_height/2)
+    y=int(H*.76-len(lines)*line_height/2)
     for line in lines:
         full=' '.join(token for _,token in line)
         line_width=d.textbbox((0,0),full,font=font)[2]
@@ -111,14 +112,12 @@ def _lyrics_frame(im,words,t,template="skyline"):
         for idx,token in line:
             bbox=d.textbbox((0,0),token,font=font)
             tw=bbox[2]
-            if idx==nearest:
+            if idx==active:
                 # Preserve the entire actual sung duration (including long
                 # held vowels). The underline fills across that duration.
                 w=words[idx]
                 span=max(0.001,float(w['end'])-float(w['start']))
                 progress=max(0.0,min(1.0,(t-float(w['start']))/span))
-                d.rounded_rectangle((x-5,y-2,x+tw+5,y+line_height-3),radius=5,outline=accent,width=2)
-                d.rounded_rectangle((x,y+line_height-7,x+max(2,int(tw*progress)),y+line_height-3),radius=2,fill=accent)
                 color=accent
             else:color=(238,236,242,255)
             d.text((x,y),token,font=font,fill=color,stroke_width=1,stroke_fill=(8,6,18,230))
@@ -131,17 +130,31 @@ def render_mp4(y,sr,template,words=None):
     with tempfile.TemporaryDirectory() as tmp:
         wav=os.path.join(tmp,'clip.wav');out=os.path.join(tmp,'promo.mp4')
         with open(wav,'wb') as f:f.write(wav_bytes(y,sr))
-        cmd=['ffmpeg','-hide_banner','-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s',f'{W}x{H}','-r',str(FPS),'-i','pipe:0','-i',wav,'-c:v','libx264','-preset','ultrafast','-crf','28','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-shortest','-movflags','+faststart',out]
+        cmd=['ffmpeg','-hide_banner','-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s',f'{W}x{H}','-r',str(FPS),'-i','pipe:0','-i',wav,'-c:v','libx264','-vf','scale=1080:1920:flags=lanczos','-preset','fast','-crf','18','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-shortest','-movflags','+faststart',out]
+        asset=os.path.join(os.getenv('CINEMATIC_ASSET_DIR','assets/cinematic'),template+'.mp4')
+        bg=None
+        if os.path.isfile(asset):
+            bg=subprocess.Popen(['ffmpeg','-v','error','-stream_loop','-1','-i',asset,'-an','-vf',f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS}','-f','rawvideo','-pix_fmt','rgb24','pipe:1'],stdout=subprocess.PIPE)
         proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stderr=subprocess.PIPE)
         try:
             for i in range(math.ceil(len(y)/sr*FPS)):
                 t=i/FPS
                 chunk=y[int(t*sr):int((t+1/FPS)*sr)]
                 energy=min(1.,float(np.sqrt(np.mean(chunk**2)))*4) if len(chunk) else 0.
-                im=_background(template,t,energy);_lyrics_frame(im,words or [],t,template)
+                if bg:
+                    frame=bg.stdout.read(W*H*3)
+                    if len(frame)!=W*H*3: raise RuntimeError('Cinematic asset decoding failed')
+                    im=Image.frombytes('RGB',(W,H),frame)
+                else:
+                    im=_background(template,t,energy)
+                _lyrics_frame(im,words or [],t,template)
                 proc.stdin.write(im.tobytes())
             proc.stdin.close();error=proc.stderr.read().decode(errors='replace');rc=proc.wait()
             if rc:raise RuntimeError('FFmpeg rendering failed: '+error[-1200:])
             with open(out,'rb') as f:return f.read()
         except Exception:
             proc.kill();proc.wait();raise
+
+        finally:
+            if bg:
+                bg.kill();bg.wait();bg.stdout.close()
