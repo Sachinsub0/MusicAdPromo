@@ -1,4 +1,5 @@
-import os,tempfile
+import os,tempfile,asyncio
+from starlette.concurrency import run_in_threadpool
 from fastapi import FastAPI,UploadFile,File,Form,HTTPException
 from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,7 +9,18 @@ from pydantic import BaseModel
 from shared.audio import load_audio,propose_hooks,clip_audio,wav_bytes
 from shared.alignment_v7 import align_clip,validate_words
 
-app=FastAPI(title='MusicAdPromo v8 API')
+app=FastAPI(title='MusicAdPromo V11.1 API')
+heavy_lock=asyncio.Lock()
+
+@app.middleware('http')
+async def serialize_heavy_requests(request, call_next):
+    if request.url.path in {'/v7/hooks','/v7/preview','/v7/align','/v7/render'}:
+        if heavy_lock.locked():
+            from fastapi.responses import JSONResponse
+            return JSONResponse({'detail':'Backend busy; retry shortly.'}, status_code=503)
+        async with heavy_lock:
+            return await call_next(request)
+    return await call_next(request)
 origins = [origin.strip() for origin in os.getenv('CORS_ORIGINS', 'https://musicpromo.studio,https://www.musicpromo.studio,https://music-ad-promo-three.vercel.app,http://localhost:3000').split(',') if origin.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True, allow_methods=['*'], allow_headers=['*'], expose_headers=['Content-Disposition'])
 MAX_BYTES=200*1024*1024
@@ -27,7 +39,7 @@ async def receive(audio):
     except Exception as e:raise HTTPException(422,f'Unable to decode audio: {e}')
 
 @app.get('/health')
-def health():return {'status':'ok','version':'11-precision'}
+def health():return {'status':'ok','version':'11.1-memory'}
 
 @app.post('/v7/hooks')
 async def hooks(audio:UploadFile=File(...),duration:int=Form(15)):
@@ -51,7 +63,7 @@ async def align(audio:UploadFile=File(...),start:float=Form(...),duration:int=Fo
     except ValueError as e:raise HTTPException(422,str(e))
     with tempfile.NamedTemporaryFile(suffix='.wav',delete=False) as f:
         f.write(wav_bytes(segment,sr));path=f.name
-    try:return align_clip(path,lyrics,language)
+    try:return await run_in_threadpool(align_clip,path,lyrics,language)
     except RuntimeError as e:raise HTTPException(503,str(e))
     finally:os.unlink(path)
 
@@ -83,7 +95,7 @@ async def render(audio:UploadFile=File(...),start:float=Form(...),duration:int=F
         data=render_mp4(segment,sr,template,words)
     except ValueError as exc:raise HTTPException(422,str(exc))
     except Exception as exc:raise HTTPException(500,f'Video rendering failed: {exc}')
-    return Response(content=data,media_type='video/mp4',headers={'Content-Disposition':'attachment; filename="musicadpromo-v11.mp4"'})
+    return Response(content=data,media_type='video/mp4',headers={'Content-Disposition':'attachment; filename="musicadpromo-v11.1.mp4"'})
 
 @app.post('/v9/edit-lyrics')
 def edit_lyrics(payload: dict):

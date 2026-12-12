@@ -19,7 +19,7 @@ def approximate_alignment(lyrics,duration):
 
 def align_clip(wav_path, lyrics, language=None):
     """Whisper word timestamps with corrected-text fallback; no false accuracy guarantees."""
-    if os.getenv('PRECISION_ALIGNMENT','0') == '1':
+    if os.getenv('PRECISION_ALIGNMENT','1') == '1':
         from shared.precision import precision_align
         try:
             return precision_align(wav_path, lyrics, language)

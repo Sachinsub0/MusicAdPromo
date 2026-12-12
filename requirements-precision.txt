@@ -1,3 +1,2 @@
 -r requirements.txt
-demucs>=4,<5
-stable-ts>=2,<3
+stable-ts>=2.19,<3

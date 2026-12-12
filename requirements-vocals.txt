@@ -1,0 +1,2 @@
+-r requirements-precision.txt
+demucs==4.0.1
