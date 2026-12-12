@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from shared.audio import load_audio,propose_hooks,clip_audio,wav_bytes
 from shared.alignment_v7 import align_clip,validate_words
 
-app=FastAPI(title='MusicAdPromo V11.1 API')
+app=FastAPI(title='MusicAdPromo V11.2 API')
 heavy_lock=asyncio.Lock()
 
 @app.middleware('http')
@@ -39,7 +39,7 @@ async def receive(audio):
     except Exception as e:raise HTTPException(422,f'Unable to decode audio: {e}')
 
 @app.get('/health')
-def health():return {'status':'ok','version':'11.1-memory'}
+def health():return {'status':'ok','version':'11.2-robust-alignment'}
 
 @app.post('/v7/hooks')
 async def hooks(audio:UploadFile=File(...),duration:int=Form(15)):
@@ -95,7 +95,7 @@ async def render(audio:UploadFile=File(...),start:float=Form(...),duration:int=F
         data=render_mp4(segment,sr,template,words)
     except ValueError as exc:raise HTTPException(422,str(exc))
     except Exception as exc:raise HTTPException(500,f'Video rendering failed: {exc}')
-    return Response(content=data,media_type='video/mp4',headers={'Content-Disposition':'attachment; filename="musicadpromo-v11.1.mp4"'})
+    return Response(content=data,media_type='video/mp4',headers={'Content-Disposition':'attachment; filename="musicadpromo-v11.2.mp4"'})
 
 @app.post('/v9/edit-lyrics')
 def edit_lyrics(payload: dict):

@@ -24,6 +24,44 @@ def precision_align(path, lyrics, language=None):
         return json.loads(output.read_text())
 
 
+def _normalized(text):
+    import unicodedata as u
+    return ''.join(c for c in u.normalize('NFC', text).casefold()
+                   if not c.isspace() and not u.category(c).startswith('P'))
+
+
+def reconcile_lyrics(lyrics, words):
+    """Map exact normalized character spans; never invent missing timings."""
+    from difflib import SequenceMatcher
+    tokens = lyrics.split()
+    def spans(items):
+        out, cursor = [], 0
+        for item in items:
+            end = cursor + len(_normalized(item))
+            out.append((cursor, end))
+            cursor = end
+        return out
+    a = ''.join(map(_normalized, tokens))
+    b = ''.join(_normalized(w['word']) for w in words)
+    mapping = {}
+    for i, j, n in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+        mapping.update((i+k, j+k) for k in range(n))
+    source = spans([w['word'] for w in words])
+    target = spans(tokens)
+    out, missing = [], []
+    for idx, (lo, hi) in enumerate(target):
+        hits = [mapping.get(k) for k in range(lo, hi)]
+        if not hits or None in hits or hits != list(range(hits[0], hits[0]+len(hits))):
+            missing.append(idx); continue
+        left, right = hits[0], hits[-1]+1
+        selected = [i for i,(x,y) in enumerate(source) if x < right and y > left]
+        # Only use whole timed source words; splitting a merged word would invent timing.
+        if not selected or source[selected[0]][0] != left or source[selected[-1]][1] != right:
+            missing.append(idx); continue
+        out.append(dict(word=tokens[idx], start=words[selected[0]]['start'], end=words[selected[-1]]['end']))
+    return out, missing
+
+
 def _worker(path, lyrics, language):
     import soundfile as sf
     from shared.alignment_v7 import validate_words
@@ -73,10 +111,14 @@ def _worker(path, lyrics, language):
                 if w.word.strip() and end > start:
                     words.append(dict(word=w.word.strip(), start=start, end=end))
         words = validate_words(words, duration)
-        if method == 'forced-alignment' and ''.join(''.join(w['word'].split()) for w in words) != ''.join(lyrics.split()):
-            raise RuntimeError('Forced alignment did not preserve all supplied lyrics; review text and retry.')
+        missing = []
+        if method == 'forced-alignment':
+            words, missing = reconcile_lyrics(lyrics, words)
+            if missing:
+                method = 'partial-forced-alignment'
+                warnings.append(f'{len(missing)} supplied word(s) could not be reliably aligned. Add their timings manually before export.')
         warnings.append(('Separated vocals' if separated else 'Original mix') + ': review word timings before export.')
-        return dict(words=words, detected_language=language, transcript=lyrics, warning=' '.join(warnings), method=method)
+        return dict(words=words, detected_language=language, transcript=lyrics, warning=' '.join(warnings), method=method, unaligned_indices=missing)
 
 
 if __name__ == '__main__':

@@ -10,5 +10,5 @@ soundfile>=0.12
 faster-whisper>=1.0,<2
 pillow>=10.0
 posthog>=6.0,<8.0
-stable-ts>=2.19,<3
 demucs==4.0.1
+stable-ts>=2.19,<3
