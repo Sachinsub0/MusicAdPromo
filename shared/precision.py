@@ -19,7 +19,21 @@ def precision_align(path, lyrics, language=None):
     from shared.alignment_v7 import validate_words
     duration=sf.info(path).duration
     with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run([sys.executable,'-m','demucs','--two-stems','vocals','-n','htdemucs','-d',os.getenv('ALIGN_DEVICE','cpu'),'-o',tmp,path],check=True,timeout=600,capture_output=True)
+        try:
+            subprocess.run(
+                [sys.executable, '-m', 'demucs', '--two-stems', 'vocals',
+                 '-n', 'htdemucs', '-d', os.getenv('ALIGN_DEVICE', 'cpu'),
+                 '-o', tmp, path],
+                check=True, timeout=600, capture_output=True, text=True,
+                errors='replace'
+            )
+        except subprocess.CalledProcessError as e:
+            print('DEMUCS EXIT CODE:', e.returncode, flush=True)
+            print('DEMUCS STDOUT:', e.stdout, flush=True)
+            print('DEMUCS STDERR:', e.stderr, flush=True)
+            raise RuntimeError(
+                f'Demucs failed with exit code {e.returncode}. Check backend logs.'
+            ) from e
         stem=str(Path(tmp)/'htdemucs'/Path(path).stem/'vocals.wav')
         if not lyrics.strip() or not language:
             segments,info=transcription_model().transcribe(stem,language=language or None,vad_filter=False)
