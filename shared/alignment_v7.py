@@ -1,5 +1,6 @@
 import re
 from difflib import SequenceMatcher
+from functools import lru_cache
 
 def validate_words(words, duration):
     result=[]
@@ -16,19 +17,35 @@ def approximate_alignment(lyrics,duration):
     unit=duration/len(words)
     return [{'word':w,'start':round(i*unit,3),'end':round((i+1)*unit,3)} for i,w in enumerate(words)]
 
-def align_clip(wav_path, lyrics, language=None):
-    """Whisper word timestamps with corrected-text fallback; no false accuracy guarantees."""
+MODEL_SIZE='large-v3-turbo'
+# Decoder settings used by the app. eval/asr_grid.py scores candidate settings
+# with this same transcribe_words() function, so a tuned configuration can be
+# copied here and the app runs exactly what was measured.
+PRODUCTION_DECODE={'vad_filter':False}
+
+@lru_cache(maxsize=2)
+def get_model(model_size=MODEL_SIZE):
+    """Load each Whisper model once per process instead of once per request."""
     try:
         from faster_whisper import WhisperModel
     except ImportError as exc:
         raise RuntimeError('Install optional faster-whisper dependency for automatic alignment') from exc
-    model=WhisperModel('large-v3-turbo',device='cpu',compute_type='int8')
-    segments, info=model.transcribe(wav_path,language=language or None,word_timestamps=True,vad_filter=False)
+    return WhisperModel(model_size,device='cpu',compute_type='int8')
+
+def transcribe_words(wav_path, language=None, model_size=MODEL_SIZE, **decode):
+    """Return (words, info) with word timestamps relative to the start of wav_path."""
+    options={**PRODUCTION_DECODE,**decode}
+    segments, info=get_model(model_size).transcribe(wav_path,language=language or None,word_timestamps=True,**options)
     words=[]
     for segment in segments:
         for w in segment.words or []:
             if w.start is not None and w.end is not None and w.end>w.start:
                 words.append({'word':w.word.strip(),'start':round(w.start,3),'end':round(w.end,3)})
+    return words, info
+
+def align_clip(wav_path, lyrics, language=None):
+    """Whisper word timestamps with corrected-text fallback; no false accuracy guarantees."""
+    words, info=transcribe_words(wav_path, language)
     # Whisper is transcription, not forced alignment of user-supplied lyrics.
     # Never pretend corrected lyrics were aligned when they weren't.
     return {'words':words,'detected_language':info.language,'provided_lyrics':lyrics,
