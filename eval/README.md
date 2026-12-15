@@ -66,6 +66,26 @@ reference text would leak into the hypothesis.
 `shared/alignment_v7.py`. The app and this harness call the same
 `transcribe_words()`, so the app then runs exactly the measured settings.
 
+## CTC forced alignment
+
+`shared/ctc_align.py` times *given* lyrics against the audio with MMS-300M
+through ctc-forced-aligner. The app uses it when the user applies pasted or
+edited lyrics, and, if `CTC_RETIME_WHISPER` is on, to re-time Whisper's own
+transcript. Install the optional dependencies first; the ~1.2 GB model
+downloads on first use:
+
+    pip install -r requirements-ctc.txt
+    python -m eval.ctc_eval                 # uniform, lyrics and whisper modes; resumable
+    python -m eval.ctc_eval --report_only   # rebuild eval/analysis/ctc_summary.md
+
+The `whisper` mode reuses the large-v3-turbo transcripts already in
+`eval/results` (production settings), so only the timing changes. Results go
+to `eval/results_ctc/`; the summary is `eval/analysis/ctc_summary.md`.
+
+The default model's weights are CC-BY-NC-4.0 (non-commercial). Set the
+`CTC_MODEL` environment variable to another Hugging Face CTC checkpoint for
+commercial use, and re-run this eval with it.
+
 ## Caveats
 
 - Clip edges: reference words are kept by midpoint, so a word cut at a clip

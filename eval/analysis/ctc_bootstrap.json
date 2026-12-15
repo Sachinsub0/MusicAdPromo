@@ -1,0 +1,44 @@
+{
+  "whisper_only_vs_lyrics": {
+    "difference": 0.25888689407540394,
+    "ci_2_5": 0.2159425314201261,
+    "ci_97_5": 0.3009733046186658,
+    "prob_b_better": 1.0,
+    "clusters": 79
+  },
+  "uniform_vs_lyrics": {
+    "difference": 0.6380610412926391,
+    "ci_2_5": 0.5890720087316159,
+    "ci_97_5": 0.6830329268292257,
+    "prob_b_better": 1.0,
+    "clusters": 79
+  },
+  "whisper_only_vs_whisper": {
+    "difference": 0.06427289048473966,
+    "ci_2_5": 0.04309580929475067,
+    "ci_97_5": 0.08600851268115166,
+    "prob_b_better": 1.0,
+    "clusters": 79
+  },
+  "whisper_only_vs_guarded": {
+    "difference": 0.07684021543985636,
+    "ci_2_5": 0.05912556180723554,
+    "ci_97_5": 0.09538833355218419,
+    "prob_b_better": 1.0,
+    "clusters": 79
+  },
+  "whisper_vs_guarded": {
+    "difference": 0.012567324955116699,
+    "ci_2_5": 0.004999999999999976,
+    "ci_97_5": 0.02127669591697723,
+    "prob_b_better": 0.9999,
+    "clusters": 79
+  },
+  "lyrics_vs_lyrics_guarded": {
+    "difference": 0.00807899461400359,
+    "ci_2_5": 0.0017661291961582708,
+    "ci_97_5": 0.015352817289462925,
+    "prob_b_better": 0.9957,
+    "clusters": 79
+  }
+}

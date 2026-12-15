@@ -42,13 +42,17 @@ async def preview(audio:UploadFile=File(...),start:float=Form(...),duration:int=
     return Response(wav_bytes(segment,sr),media_type='audio/wav')
 
 @app.post('/v7/align')
-async def align(audio:UploadFile=File(...),start:float=Form(...),duration:int=Form(15),lyrics:str=Form(''),language:str=Form('')):
+async def align(audio:UploadFile=File(...),start:float=Form(...),duration:int=Form(15),lyrics:str=Form(''),language:str=Form(''),whisper_words:str=Form('')):
     y,sr=await receive(audio)
     try:segment=clip_audio(y,sr,start,duration)
     except ValueError as e:raise HTTPException(422,str(e))
     with tempfile.NamedTemporaryFile(suffix='.wav',delete=False) as f:
         f.write(wav_bytes(segment,sr));path=f.name
-    try:return align_clip(path,lyrics,language)
+    # Whisper words from an earlier transcription of this same clip, reused to
+    # check forced-alignment timings without running Whisper again.
+    try:prior=[w for w in json.loads(whisper_words) if {'word','start','end'}<=set(w)] if whisper_words else None
+    except (ValueError,TypeError):prior=None
+    try:return align_clip(path,lyrics,language,prior)
     except RuntimeError as e:raise HTTPException(503,str(e))
     finally:os.unlink(path)
 
