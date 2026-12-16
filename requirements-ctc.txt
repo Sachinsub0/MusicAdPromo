@@ -1,0 +1,8 @@
+# Optional: forced alignment of user lyrics (shared/ctc_align.py).
+# Without these, the app falls back to Whisper timings.
+# The default model, MahmoudAshraf/mms-300m-1130-forced-aligner (~1.2 GB,
+# downloaded on first use), is licensed CC-BY-NC-4.0: non-commercial only.
+torch>=2.1
+transformers>=4.34
+uroman
+ctc-forced-aligner @ git+https://github.com/MahmoudAshraf97/ctc-forced-aligner.git@37bce4777bb17cba925e4d780a46c52aeb84f467

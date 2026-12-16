@@ -108,6 +108,8 @@ if hooks:
                 result=r.json()
                 words=result.get('words',[])
                 st.session_state.timings=words
+                # Raw Whisper words for this exact clip, reused to check forced alignment later.
+                st.session_state.whisper_words={'clip':(start,duration),'words':result.get('whisper_words',[])}
                 track('transcription_completed', word_count=len(words))
                 transcribed=' '.join(w['word'] for w in words)
                 st.session_state.lyric_text=transcribed
@@ -129,12 +131,29 @@ if hooks:
         if new_tokens==old_tokens:
             st.info('Lyrics already match the timing rows.')
         else:
-            st.session_state.timings=preserve_alignment_on_edit(existing,lyrics,duration)
-            track('lyrics_edited')
+            # Prefer forced alignment of the edited lyrics against the audio;
+            # fall back to keeping old timings and interpolating new words.
+            aligned=None
+            with st.spinner('Aligning lyrics to the audio...'):
+                prior=st.session_state.get('whisper_words',{})
+                fields={'start':start,'duration':duration,'lyrics':lyrics,'language':language}
+                if prior.get('clip')==(start,duration) and prior.get('words'):
+                    fields['whisper_words']=json.dumps(prior['words'])
+                r=send('/v7/align',fields)
+            if r is not None and r.json().get('method','').startswith('ctc-forced-alignment'):
+                aligned=r.json().get('words')
+            if aligned:
+                st.session_state.timings=aligned
+                st.session_state.align_notice='Lyrics were force-aligned to the audio. Spot-check the timings before rendering.'
+            else:
+                st.session_state.timings=preserve_alignment_on_edit(existing,lyrics,duration)
+                st.session_state.align_notice='Text changes applied. Existing word timings were preserved where possible; newly inserted words have estimated timings. Review them before rendering.'
+            track('lyrics_edited', forced_alignment=bool(aligned))
             st.session_state.timings_lyrics=lyrics
             st.session_state.pop('rendered_mp4',None)
-            st.warning('Text changes applied. Existing word timings were preserved where possible; newly inserted words have estimated timings. Review them before rendering.')
             st.rerun()
+    if st.session_state.get('align_notice'):
+        st.warning(st.session_state.pop('align_notice'))
     if 'timings' in st.session_state:
         st.subheader('Review and edit word timing')
         df=pd.DataFrame(st.session_state.timings,columns=['word','start','end'])
