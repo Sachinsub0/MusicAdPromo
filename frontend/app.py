@@ -188,7 +188,7 @@ if hooks:
     cols=st.columns(4)
     for i,k in enumerate(available):
         with cols[i%4]:
-            st.image(str(Path(__file__).parent.parent/'assets'/'thumbnails'/f'{k}.jpg'),use_column_width=True)
+            st.image(str(Path(__file__).parent.parent/'assets'/'thumbnails'/f'{k}.jpg'),width='stretch')
             if st.button(TEMPLATES[k],key=f'template_{k}'):
                 st.session_state.chosen_template=k
     template=st.session_state.chosen_template
